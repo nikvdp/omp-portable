@@ -166,6 +166,9 @@ Both native and Nix probes select the TUI API of the release being checked:
 they retain the legacy component/yield checks before 19.2.0 and exercise the
 reactive TUI from 19.2.0 onward. Published older Lite pins remain testable;
 the probes do not change or rewrite user extensions.
+The native extension probe reads `async.maxJobs` and `task.maxRecursionDepth`
+from the live session settings. It does not depend on the removed
+`cfgAsyncEnabled` export, so OMP 19.6.1 retains the same SDK coverage.
 Package-provided licenses and third-party notices remain in the complete payload;
 the release LICENSE, pinned Bun license, launcher notices, and Portable component
 notices are also included.

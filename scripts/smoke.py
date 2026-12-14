@@ -522,15 +522,15 @@ export function renderProbe(text) {
         (extension_dir / "helper.ts").write_text('''
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
-import { cfgAsyncEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgAsyncMaxJobs } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { cfgTaskMaxRecursionDepth } from "@oh-my-pi/pi-coding-agent/task/settings";
-export { AgentRegistry, AsyncJobManager, cfgAsyncEnabled, cfgTaskMaxRecursionDepth };
+export { AgentRegistry, AsyncJobManager, cfgAsyncMaxJobs, cfgTaskMaxRecursionDepth };
 ''' + tui_probe)
         extension_evidence = base / "extension-evidence.json"
         (extension_dir / "index.ts").write_text('''
 import { writeFileSync } from "node:fs";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent";
-import { AgentRegistry as NestedRegistry, AsyncJobManager, cfgAsyncEnabled,
+import { AgentRegistry as NestedRegistry, AsyncJobManager, cfgAsyncMaxJobs,
     cfgTaskMaxRecursionDepth, renderProbe } from "./helper";
 export default function(pi) {
     if (AgentRegistry !== NestedRegistry || AgentRegistry !== pi.pi.AgentRegistry)
@@ -544,7 +544,7 @@ export default function(pi) {
         if (typeof AsyncJobManager !== "function") throw new Error("Missing task runtime exports");
         writeFileSync(process.env.PORTABLE_EXTENSION_EVIDENCE, JSON.stringify({
             registry: true, tui: true,
-            asyncEnabled: cfgAsyncEnabled.get(session.settings),
+            maxJobs: cfgAsyncMaxJobs.get(session.settings),
             maxDepth: cfgTaskMaxRecursionDepth.get(session.settings),
         }));
     });
@@ -650,7 +650,7 @@ export default function(pi) {
         assert extension_evidence.is_file(), ("Extension session_start did not run", err.read_text())
         extension_result = json.loads(extension_evidence.read_text())
         assert all(extension_result[key] for key in ("registry", "tui")), extension_result
-        assert isinstance(extension_result["asyncEnabled"], bool), extension_result
+        assert isinstance(extension_result["maxJobs"], int), extension_result
         assert isinstance(extension_result["maxDepth"], int), extension_result
         checks.append({"extension_runtime": extension_result})
         if edition == "portable":
