@@ -137,10 +137,11 @@ promoted into dist; a failed smoke test retains its candidate and leaves the
 previous dist executable untouched. Reports distinguish failure and explicit
 `--skip-smoke` from a passed build. The distribution convenience link is updated
 only after a passed build. Checksums include the final macOS signature bytes.
-RPC probes close stdin and drain normal session shutdown. Each smoke run also
-sets a private `OMP_DAEMON_DIR`; its exit cleanup probes only that daemon,
-requests shutdown, and waits for its PID to exit before deleting temporary HOME.
-This covers the detached daemon that intentionally outlives RPC clients, without
+RPC probes close stdin and drain normal session shutdown. For releases with the
+shared daemon, each smoke run sets a private `OMP_DAEMON_DIR` and starts that
+daemon as an owned child. A control connection holds it alive during probes;
+cleanup requests shutdown and reaps the child before deleting temporary HOME.
+This removes both detached-startup and post-exit cache-write races without
 disabling Bun's transpiler cache or ignoring directory-cleanup failures.
 A shutdown timeout or nonzero exit fails the smoke check; RPC timeout cleanup
 kills only the probe's private process group.

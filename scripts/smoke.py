@@ -34,40 +34,46 @@ def finish_rpc(process, stderr):
     assert process.returncode == 0, ("RPC shutdown failed", process.returncode, stderr.read_text())
 
 
-def finish_daemon(env, cwd, home, target):
-    """Stop only the daemon assigned to this smoke run before deleting HOME."""
-    if not (Path(env["OMP_DAEMON_DIR"]) / "token").exists():
-        return
-    root = next(cache_base(home, target).glob("*/READY")).parent
+def start_daemon(root, env, cwd, cleanup):
+    """Keep the smoke daemon as an owned child until all probes finish."""
     client = root / "runtime/node_modules/@oh-my-pi/pi-coding-agent/src/daemon/client.ts"
-    result = offline.run(
+    if not client.is_file():
+        return
+    stderr = Path(env["OMP_DAEMON_DIR"]).with_suffix(".stderr")
+    errors = cleanup.enter_context(stderr.open("w"))
+    process = cleanup.enter_context(offline.popen(
         [str(root / "bin/omp.real"), "--no-env-file", "-e", '''
 const { probeDaemon } = await import(process.argv[1]);
-const peer = await probeDaemon({ strict: true });
-if (peer) {
-    const { pid } = peer.welcome.daemon;
-    try {
-        await peer.request({ op: "shutdown" });
-    } finally {
-        peer.close();
-    }
+const child = Bun.spawn([process.execPath, "--no-env-file", process.argv[2], "__omp_worker_daemon"], {
+    stdin: "ignore", stdout: "inherit", stderr: "inherit",
+});
+let peer;
+try {
     const deadline = Date.now() + 10000;
-    while (true) {
-        try { process.kill(pid, 0); }
-        catch (error) {
-            if (error.code === "ESRCH") break;
-            throw error;
-        }
-        if (Date.now() >= deadline) throw new Error(`Smoke daemon ${pid} did not exit`);
+    while (!(peer = await probeDaemon({ strict: true }))) {
+        if (child.exitCode !== null) throw new Error(`Smoke daemon exited: ${child.exitCode}`);
+        if (Date.now() >= deadline) throw new Error("Smoke daemon did not become ready");
         await Bun.sleep(25);
     }
-    console.log(`Smoke: private daemon ${pid} stopped`);
+    if (peer.welcome.daemon.pid !== child.pid) throw new Error("Smoke connected to an unowned daemon");
+    console.log("daemon-ready");
+    await Bun.stdin.text();
+    await peer.request({ op: "shutdown" });
+    peer.close();
+    if (await child.exited !== 0) throw new Error("Smoke daemon shutdown failed");
+    console.log("Smoke: private daemon exited and reaped");
+} finally {
+    peer?.close();
+    if (child.exitCode === null) child.kill();
+    await child.exited;
 }
-''', client.as_uri()],
-        env=env, cwd=cwd, capture_output=True, text=True, timeout=20,
-    )
-    assert result.returncode == 0, ("Smoke daemon shutdown failed", result.stdout, result.stderr)
-    print(result.stdout, end="", flush=True)
+''', client.as_uri(), str(client.parents[1] / "cli.ts")],
+        env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=errors, text=True, start_new_session=True,
+    ))
+    cleanup.callback(finish_rpc, process, stderr)
+    assert select.select([process.stdout], [], [], 15)[0], ("Daemon startup timeout", stderr.read_text())
+    assert process.stdout.readline().strip() == "daemon-ready", ("Daemon startup failed", stderr.read_text())
 
 
 def main():
@@ -120,7 +126,7 @@ def main():
             "NO_COLOR": "1",
             "OMP_DAEMON_DIR": str(base / "daemon"),
         }
-        cleanup.callback(finish_daemon, env, cwd, home, target)
+        # ExitStack closes the owned daemon before TemporaryDirectory removes HOME.
 
         def run(*argv, expected=0):
             print(f"Smoke check {len(checks) + 1}: {' '.join(argv)}", flush=True)
@@ -150,6 +156,8 @@ def main():
         print(f"Startup: cached {cached_seconds}s", flush=True)
         startup = {"cold_seconds": cold_seconds, "cached_seconds": cached_seconds}
         checks.append({"startup": startup})
+        root = next(cache_base(home, target).glob("*/READY")).parent
+        start_daemon(root, env, cwd, cleanup)
         assert "COMMANDS" in run("--help")
         assert "off" in run("config", "get", "memory.backend")
         speech = json.loads(run("setup", "speech", "--check", "--json", expected=1))
