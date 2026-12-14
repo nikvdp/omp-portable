@@ -2,11 +2,13 @@
 """Exercise the finished SFX with fresh state and a kernel network guard."""
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import select
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +18,56 @@ import sys
 from platforms import detect_target, cache_base
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def finish_rpc(process, stderr):
+    """Close stdin and drain RPC shutdown before removing its private HOME."""
+    try:
+        process.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate()
+        raise AssertionError(f"RPC shutdown timed out: {stderr.read_text()}") from None
+    assert process.returncode == 0, ("RPC shutdown failed", process.returncode, stderr.read_text())
+
+
+def finish_daemon(env, cwd, home, target):
+    """Stop only the daemon assigned to this smoke run before deleting HOME."""
+    if not (Path(env["OMP_DAEMON_DIR"]) / "token").exists():
+        return
+    root = next(cache_base(home, target).glob("*/READY")).parent
+    client = root / "runtime/node_modules/@oh-my-pi/pi-coding-agent/src/daemon/client.ts"
+    result = offline.run(
+        [str(root / "bin/omp.real"), "--no-env-file", "-e", '''
+const { probeDaemon } = await import(process.argv[1]);
+const peer = await probeDaemon({ strict: true });
+if (peer) {
+    const { pid } = peer.welcome.daemon;
+    try {
+        await peer.request({ op: "shutdown" });
+    } finally {
+        peer.close();
+    }
+    const deadline = Date.now() + 10000;
+    while (true) {
+        try { process.kill(pid, 0); }
+        catch (error) {
+            if (error.code === "ESRCH") break;
+            throw error;
+        }
+        if (Date.now() >= deadline) throw new Error(`Smoke daemon ${pid} did not exit`);
+        await Bun.sleep(25);
+    }
+    console.log(`Smoke: private daemon ${pid} stopped`);
+}
+''', client.as_uri()],
+        env=env, cwd=cwd, capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, ("Smoke daemon shutdown failed", result.stdout, result.stderr)
+    print(result.stdout, end="", flush=True)
 
 
 def main():
@@ -48,7 +100,7 @@ def main():
     artifact = args.artifact.resolve()
     checks = []
     # Chromium's Unix socket path must fit even when the checkout path is long.
-    with tempfile.TemporaryDirectory(prefix="omp-smoke-", dir="/tmp") as temp:
+    with tempfile.TemporaryDirectory(prefix="omp-smoke-", dir="/tmp") as temp, ExitStack() as cleanup:
         base = Path(temp)
         home = base / "home"
         home.mkdir()
@@ -66,7 +118,9 @@ def main():
             "TMPDIR": str(tmp),
             "TERM": "dumb",
             "NO_COLOR": "1",
+            "OMP_DAEMON_DIR": str(base / "daemon"),
         }
+        cleanup.callback(finish_daemon, env, cwd, home, target)
 
         def run(*argv, expected=0):
             print(f"Smoke check {len(checks) + 1}: {' '.join(argv)}", flush=True)
@@ -596,6 +650,7 @@ export default function(pi) {
                 stderr=stderr,
                 text=True,
                 bufsize=1,
+                start_new_session=True,
             ) as p,
         ):
             try:
@@ -640,12 +695,7 @@ export default function(pi) {
                             checks.append({"rpc": command, "response": message})
                             break
             finally:
-                p.terminate()
-                try:
-                    p.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    p.kill()
-                    p.wait()
+                finish_rpc(p, err)
         assert "Failed to load extension" not in err.read_text(), err.read_text()
         assert extension_evidence.is_file(), ("Extension session_start did not run", err.read_text())
         extension_result = json.loads(extension_evidence.read_text())
@@ -669,6 +719,7 @@ export default function(pi) {
                     stderr=stderr,
                     text=True,
                     bufsize=1,
+                    start_new_session=True,
                 ) as p,
             ):
                 try:
@@ -709,12 +760,7 @@ export default function(pi) {
                             checks.append({"rpc": command, "response": message})
                             break
                 finally:
-                    p.terminate()
-                    try:
-                        p.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        p.kill()
-                        p.wait()
+                    finish_rpc(p, override_err)
         checks.append(
             {
                 "network": (

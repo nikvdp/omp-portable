@@ -137,6 +137,13 @@ promoted into dist; a failed smoke test retains its candidate and leaves the
 previous dist executable untouched. Reports distinguish failure and explicit
 `--skip-smoke` from a passed build. The distribution convenience link is updated
 only after a passed build. Checksums include the final macOS signature bytes.
+RPC probes close stdin and drain normal session shutdown. Each smoke run also
+sets a private `OMP_DAEMON_DIR`; its exit cleanup probes only that daemon,
+requests shutdown, and waits for its PID to exit before deleting temporary HOME.
+This covers the detached daemon that intentionally outlives RPC clients, without
+disabling Bun's transpiler cache or ignoring directory-cleanup failures.
+A shutdown timeout or nonzero exit fails the smoke check; RPC timeout cleanup
+kills only the probe's private process group.
 
 Linux blocks Internet socket creation with seccomp (native x64/Arm64 syscall
 numbers). macOS uses sandbox-exec to deny Internet outbound connections while
