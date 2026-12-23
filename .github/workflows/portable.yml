@@ -4,10 +4,6 @@ on:
     workflows: [Release OMP Lite]
     types: [completed]
     branches: [main]
-  # Rebuild Portable targets that are still missing from the newest published
-  # release. A Lite run that finds a complete release publishes nothing and
-  # hands off nothing, so without this schedule a failed Portable build is
-  # never retried.
   schedule:
     - cron: '23 * * * *'
 permissions:
@@ -51,6 +47,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/contents/scripts/release.py?ref=${GITHUB_REF_NAME:-main}" \
+            -H 'Accept: application/vnd.github.raw' \
+            | sed -n 's/^RELEASE_REVISION = \([0-9][0-9]*\)$/\1/p')
+          test -n "$revision" || { echo "::error::Cannot read RELEASE_REVISION from scripts/release.py."; exit 1; }
           # gh release list orders by creation; pick the highest packaging
           # revision per version explicitly instead of relying on sort -V,
           # which BSD sort on the macOS runners does not provide.
@@ -64,6 +64,10 @@ jobs:
             echo "No published Lite release exists yet."
             exit 0
           fi
+          if [ "${latest##*-r}" != "$revision" ]; then
+            echo "$latest predates packaging revision r$revision; Release OMP Lite publishes r$revision with the repaired pins."
+            exit 0
+          fi
           version=${latest#omp-v}
           version=${version%-r*}
           have=$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
@@ -72,12 +76,10 @@ jobs:
             echo "$latest already ships Portable $BUILD_TARGET; nothing to append."
             exit 0
           fi
-          # The newest unexpired handoff is the one written by the run that
-          # published the newest release; a dry run never writes one.
           run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=portable-release-inputs&per_page=100" \
             -q '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | (last // {}) | .workflow_run.id // empty')
           if [ -z "$run_id" ]; then
-            echo "::error::$latest is missing Portable $BUILD_TARGET and retained no handoff; it cannot repair itself."
+            echo "::error::$latest is missing Portable $BUILD_TARGET and retained no handoff; a newer packaging revision must be published."
             exit 1
           fi
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name portable-release-inputs --dir "$RUNNER_TEMP/lite-inputs"
@@ -114,6 +116,7 @@ jobs:
           RELEASE_SOURCE_SHA: ${{ steps.handoff.outputs.source_sha }}
         run: |
           set -euo pipefail
+          python3 scripts/release.py check-portable-pins
           python3 scripts/release.py check-handoff
           if ! command -v rustup >/dev/null; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
@@ -141,7 +144,6 @@ jobs:
         run: python3 scripts/release.py publish-portable --target "$BUILD_TARGET"
       - name: Retain Portable build evidence
         if: steps.handoff.outputs.tag != ''
-        # Evidence retention must not turn an already verified publication red.
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

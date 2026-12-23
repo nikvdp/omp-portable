@@ -267,7 +267,14 @@ Each Portable target checks the published release first and does nothing when it
 binary and checksum are already present. Only missing targets build, so a
 transient runner or build failure is retried by the next hourly run instead of
 waiting for another upstream version. A complete release and an unpublished Lite
-run are both no-ops.
+run are both no-ops. A run only appends to the packaging revision its tree
+declares: when a pin repair lands, the next revision publishes fresh inputs,
+while the older release is left alone instead of failing hourly against a
+handoff that would restore the same rotted lock.
+
+Package pins are checked before runtime packages are downloaded. A runtime lock
+that predates the snapshot-host repair fails immediately with the revision bump
+that fixes it, rather than 404-ing partway through staging gigabytes.
 
 Each built target must pass the same strict build, smoke, and extraction checks,
 plus artifact validation, before its binary and checksum are appended to that
@@ -281,8 +288,11 @@ failures are hidden.
 
 The current packaging revision produces `omp-v<upstream-version>-r<N>`; bump
 `RELEASE_REVISION` (or run `make release`, which does it for you) when a
-complete published release would otherwise be skipped. Revision r6 starts the
-independent Lite release path; older combined releases and drafts are untouched.
+complete published release would otherwise be skipped, and for every change to
+`config/portable-lock.json`. Revision r7 carries the snapshot-host pin repair;
+r6 and earlier keep the rotted pins their retained handoffs restore, so they
+are intentionally left without new Portable assets. Older combined releases and
+drafts are untouched.
 Complete published Lite sets are skipped; interrupted Lite drafts can be retried.
 
 For a GitHub dry run, leave the manual workflow's **publish** checkbox clear.

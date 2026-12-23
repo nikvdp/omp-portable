@@ -13,7 +13,7 @@ from platforms import detect_target
 
 ROOT = Path(__file__).resolve().parents[1]
 EDITIONS = ("lite", "portable")
-RELEASE_REVISION = 6
+RELEASE_REVISION = 7
 
 
 def downstream_tag(upstream_tag):
@@ -196,6 +196,27 @@ HANDOFF_LOCKS = (
     "runtime-package.json", "runtime-bun.lock",
 )
 
+# archive.ubuntu.com and ports.ubuntu.com keep only current package versions, so
+# an exact-version pin there 404s once the pool rotates.
+PIN_HOST = "https://snapshot.ubuntu.com/ubuntu/"
+
+
+def check_portable_pins():
+    """Reject runtime pins a mutable Ubuntu pool can delete under us."""
+    lock = json.loads((ROOT / "config/portable-lock.json").read_text())
+    urls = [item["url"]
+            for items in lock.get("linux_runtime", {}).get("targets", {}).values()
+            for item in items]
+    stale = [url for url in urls if not url.startswith(PIN_HOST)]
+    if not urls or stale:
+        raise RuntimeError(
+            f"Portable runtime pins are not immutable ({len(stale)} of {len(urls)} URLs). "
+            "A retained Lite handoff may carry an older lock. Increment "
+            f"RELEASE_REVISION ({RELEASE_REVISION}) so a new release publishes "
+            f"corrected inputs: {sorted(set(stale))[:1]}"
+        )
+    print(f"Portable pins verified on {PIN_HOST} ({len(urls)} packages)", flush=True)
+
 
 def check_handoff():
     handoff = json.loads((ROOT / "config/release.json").read_text())
@@ -337,7 +358,8 @@ def write_handoff():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=[
-        "prepare", "publish", "sync-nix", "handoff", "check-handoff", "publish-portable",
+        "prepare", "publish", "sync-nix", "handoff", "check-handoff",
+        "check-portable-pins", "publish-portable",
     ])
     parser.add_argument("--check-existing", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -351,6 +373,8 @@ if __name__ == "__main__":
         write_handoff()
     elif args.command == "check-handoff":
         check_handoff()
+    elif args.command == "check-portable-pins":
+        check_portable_pins()
     elif args.command == "publish-portable":
         if not args.target:
             parser.error("publish-portable requires --target")

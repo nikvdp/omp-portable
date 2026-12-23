@@ -16,8 +16,6 @@ import release
 
 class PortableLock(unittest.TestCase):
     def test_linux_runtime_pins_use_the_immutable_ubuntu_snapshot(self):
-        # archive.ubuntu.com and ports.ubuntu.com keep only current versions, so
-        # an exact-version pin there disappears whenever the pool rotates.
         lock = json.loads((Path(release.__file__).resolve().parents[1] / "config/portable-lock.json").read_text())
         urls = [
             item["url"]
@@ -29,6 +27,20 @@ class PortableLock(unittest.TestCase):
             {url for url in urls if not url.startswith("https://snapshot.ubuntu.com/ubuntu/")},
             set(),
         )
+
+    def test_retained_handoff_with_rotted_pins_is_refused_with_the_repair_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config").mkdir()
+            (root / "config/portable-lock.json").write_text(json.dumps({"linux_runtime": {"targets": {
+                "linux-x64": [{"url": "https://archive.ubuntu.com/ubuntu/pool/main/c/ca-certificates/x.deb"}],
+            }}}))
+            with patch.object(release, "ROOT", root):
+                with self.assertRaisesRegex(RuntimeError, "Increment RELEASE_REVISION"):
+                    release.check_portable_pins()
+
+    def test_immutable_pins_pass_without_downloading(self):
+        release.check_portable_pins()
 
 
 class Publication(unittest.TestCase):

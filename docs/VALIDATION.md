@@ -28,9 +28,12 @@ Local verification of this split:
   The initial full-suite attempt hit the local non-Apple linker, not a test
   assertion; selecting `/usr/bin/clang` resolved it without source changes.
 - A throwaway act probe using the Portable workflow's actual step conditions
-  injected build exit 42: publication was skipped and the job succeeded.
-  A Lite probe retained the actual publish dependency/condition: build exit 42
-  failed the run and publication did not execute.
+  injected build exit 42: publication was skipped and the job succeeded, which
+  was the masking defect. Portable no longer sets `continue-on-error` on build
+  or append, so the same failure now fails the job and is listed in its summary.
+  Only evidence retention stays best effort. A Lite probe retained the actual
+  publish dependency/condition: build exit 42 failed the run and publication
+  did not execute.
 - The publication CLI validated the real macOS ARM64 Lite binary, manifest,
   report, and checksum in an isolated one-target dry run with no Portable lock.
 - Regression coverage rejects bad Lite artifacts before remote writes, invalid
@@ -73,10 +76,16 @@ never sent. No network guard or smoke requirement was relaxed.
 
 Publication regressions cover missing binaries/reports, malformed metadata,
 failed smoke reports, bad checksums, missing Portable locks, and resumed drafts.
-Portable defects are skipped; the equivalent Lite defects reject publication.
+Portable defects fail their own job and are listed in its summary; the equivalent
+Lite defects reject publication. A Portable run appends only to the packaging
+revision its tree declares, because a release that predates a pin repair
+otherwise reinstalls the same rotted lock from its retained handoff every hour.
 Runtime regressions also reject corrupt downloaded archives without changing the
-pin. The real macOS ARM64 artifact passed the publication validator. All eight
-release/runtime regressions and both workflows' actionlint checks passed.
+pin. Ubuntu runtime pins must stay on the immutable snapshot host; a rotted lock
+is rejected before the download-heavy build, with the revision bump that repairs
+it in the error. The real macOS ARM64 artifact passed the publication validator.
+All 16 release/runtime regressions and both workflows' actionlint checks
+passed.
 
 An injected Portable-only failure probe exposed act 0.2.70's lack of effective
 job-level `continue-on-error` handling: it returns failure even for an optional
