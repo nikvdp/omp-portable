@@ -256,21 +256,28 @@ non-main pushes perform the same checks against their own Lite candidates in a
 separate job. Nix failures are visible without holding up Lite or Portable.
 
 `.github/workflows/portable.yml` (**Portable best effort**) runs independently
-after a successful Lite release workflow on `main`. It checks out that run's
-exact source SHA and downloads its `portable-release-inputs` artifact: the
-published release ID/tag plus the resolved upstream, runtime, package, and
-Portable locks. Their hashes and the source SHA must match before building.
-It never resolves the latest upstream version again. Dry runs and duplicate
-Lite releases have no publication handoff, so Portable is skipped.
+after a successful Lite release workflow on `main`, and also on its own hourly
+schedule. It reads the most recent unexpired `portable-release-inputs` artifact:
+the published release ID/tag plus the resolved upstream, runtime, package, and
+Portable locks. Their hashes and the source SHA must match before building. It
+never resolves the latest upstream version again, and it never builds against a
+Lite release whose artifacts are still uploading.
 
-Each Portable target must pass the same strict build, smoke, and extraction
-checks, plus artifact validation, before its binary and checksum are appended to
-that specific published release. Portable cannot create or edit a release,
-delete assets, replace existing assets, or upload Lite assets. Reruns skip
-identical existing Portable files and reject differing ones. Manifests and build
-reports stay in workflow artifacts. Build/setup/upload failures are handled at
-the step level and listed in the job summary without failing the workflow;
-cancellations and GitHub infrastructure failures can still interrupt it.
+Each Portable target checks the published release first and does nothing when its
+binary and checksum are already present. Only missing targets build, so a
+transient runner or build failure is retried by the next hourly run instead of
+waiting for another upstream version. A complete release and an unpublished Lite
+run are both no-ops.
+
+Each built target must pass the same strict build, smoke, and extraction checks,
+plus artifact validation, before its binary and checksum are appended to that
+specific published release. Portable cannot create or edit a release, delete
+assets, replace existing assets, or upload Lite assets. Reruns skip identical
+existing Portable files and reject differing ones. Manifests and build reports
+stay in workflow artifacts. A failed build or append fails its own job and is
+listed in the job summary; only evidence retention stays best effort. Portable is
+best effort in the sense that it never gates Lite, not in the sense that its
+failures are hidden.
 
 The current packaging revision produces `omp-v<upstream-version>-r<N>`; bump
 `RELEASE_REVISION` (or run `make release`, which does it for you) when a
@@ -280,8 +287,9 @@ Complete published Lite sets are skipped; interrupted Lite drafts can be retried
 
 For a GitHub dry run, leave the manual workflow's **publish** checkbox clear.
 This builds and uploads Lite workflow artifacts without creating a release or
-triggering Portable builds. To retry Portable for an actual publication, rerun
-its best-effort workflow while the original Lite handoff artifact is retained.
+triggering Portable builds. A missing Portable target is retried by the next
+hourly Portable run while its Lite handoff artifact is retained, or immediately
+by rerunning the Portable workflow.
 See [validation evidence](docs/VALIDATION.md) for hosted and local checks.
 
 Avoid changing workflow files on the default branch while a release is building.

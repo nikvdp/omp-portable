@@ -14,6 +14,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import release
 
 
+class PortableLock(unittest.TestCase):
+    def test_linux_runtime_pins_use_the_immutable_ubuntu_snapshot(self):
+        # archive.ubuntu.com and ports.ubuntu.com keep only current versions, so
+        # an exact-version pin there disappears whenever the pool rotates.
+        lock = json.loads((Path(release.__file__).resolve().parents[1] / "config/portable-lock.json").read_text())
+        urls = [
+            item["url"]
+            for items in lock["linux_runtime"]["targets"].values()
+            for item in items
+        ]
+        self.assertTrue(urls)
+        self.assertEqual(
+            {url for url in urls if not url.startswith("https://snapshot.ubuntu.com/ubuntu/")},
+            set(),
+        )
+
+
 class Publication(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
