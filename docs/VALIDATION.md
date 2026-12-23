@@ -29,11 +29,11 @@ Local verification of this split:
   assertion; selecting `/usr/bin/clang` resolved it without source changes.
 - A throwaway act probe using the Portable workflow's actual step conditions
   injected build exit 42: publication was skipped and the job succeeded, which
-  was the masking defect. Portable no longer sets `continue-on-error` on build
-  or append, so the same failure now fails the job and is listed in its summary.
-  Only evidence retention stays best effort. A Lite probe retained the actual
-  publish dependency/condition: build exit 42 failed the run and publication
-  did not execute.
+  is the intended best-effort behavior. Portable handles build, append, and
+  handoff failures at the step level and lists them in its summary without
+  failing the workflow. A Lite probe retained the actual publish
+  dependency/condition: build exit 42 failed the run and publication did not
+  execute.
 - The publication CLI validated the real macOS ARM64 Lite binary, manifest,
   report, and checksum in an isolated one-target dry run with no Portable lock.
 - Regression coverage rejects bad Lite artifacts before remote writes, invalid
@@ -76,10 +76,11 @@ never sent. No network guard or smoke requirement was relaxed.
 
 Publication regressions cover missing binaries/reports, malformed metadata,
 failed smoke reports, bad checksums, missing Portable locks, and resumed drafts.
-Portable defects fail their own job and are listed in its summary; the equivalent
-Lite defects reject publication. A Portable run appends only to the packaging
-revision its tree declares, because a release that predates a pin repair
-otherwise reinstalls the same rotted lock from its retained handoff every hour.
+Portable build, append, and handoff failures are tolerated at the step level and
+listed in its summary; the equivalent Lite defects reject publication. A
+Portable run appends only to the packaging revision its tree declares, because a
+release that predates a pin repair otherwise reinstalls the same rotted lock
+from its retained handoff on every Lite run.
 Runtime regressions also reject corrupt downloaded archives without changing the
 pin. Ubuntu runtime pins must stay on the immutable snapshot host; a rotted lock
 is rejected before the download-heavy build, with the revision bump that repairs

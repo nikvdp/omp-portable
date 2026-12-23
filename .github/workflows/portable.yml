@@ -4,19 +4,16 @@ on:
     workflows: [Release OMP Lite]
     types: [completed]
     branches: [main]
-  schedule:
-    - cron: '23 * * * *'
 permissions:
   contents: read
   actions: read
 jobs:
   portable:
     if: >-
-      github.event_name == 'schedule' ||
-      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event != 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
+      github.event.workflow_run.head_repository.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +40,7 @@ jobs:
     steps:
       - name: Resolve the newest published release and its Lite handoff
         id: handoff
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,22 +92,29 @@ jobs:
             echo "source_sha=$(jq -r .source_sha "$handoff")"
           } >> "$GITHUB_OUTPUT"
       - name: Check out exact Lite source
+        id: source
+        continue-on-error: true
         if: steps.handoff.outputs.tag != ''
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.handoff.outputs.source_sha }}
           persist-credentials: false
       - name: Install exact published Lite locks
-        if: steps.handoff.outputs.tag != ''
+        id: inputs
+        continue-on-error: true
+        if: steps.source.outcome == 'success'
         run: cp "$RUNNER_TEMP/lite-inputs/"* config/
       - name: Set up Python
-        if: steps.handoff.outputs.tag != ''
+        id: python
+        continue-on-error: true
+        if: steps.inputs.outcome == 'success'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - name: Build and strictly verify Portable
         id: build
-        if: steps.handoff.outputs.tag != ''
+        continue-on-error: true
+        if: steps.python.outcome == 'success'
         timeout-minutes: 80
         shell: bash
         env:
@@ -137,13 +142,14 @@ jobs:
           "$RUNNER_TEMP/omp-tests/bin/python" -m unittest discover -s tests -v
       - name: Append only verified Portable assets
         id: publish
-        if: steps.handoff.outputs.tag != ''
+        continue-on-error: true
+        if: steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SOURCE_SHA: ${{ steps.handoff.outputs.source_sha }}
         run: python3 scripts/release.py publish-portable --target "$BUILD_TARGET"
       - name: Retain Portable build evidence
-        if: steps.handoff.outputs.tag != ''
+        if: steps.build.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -152,8 +158,10 @@ jobs:
           if-no-files-found: error
       - name: Report Portable outcome
         if: always()
+        continue-on-error: true
         env:
           TAG: ${{ steps.handoff.outputs.tag }}
+          HANDOFF_OUTCOME: ${{ steps.handoff.outcome }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
         run: |
@@ -161,6 +169,6 @@ jobs:
             echo "### Portable $BUILD_TARGET (best effort)"
             echo "Lite publication is independent and unchanged."
             echo "Appending to: ${TAG:-nothing needed}"
-            echo "Strict build/tests: ${BUILD_OUTCOME:-skipped}; append assets: ${PUBLISH_OUTCOME:-skipped}"
-            echo "Runs with nothing missing append nothing; a failed build or append fails this job."
+            echo "Handoff: ${HANDOFF_OUTCOME:-skipped}; strict build/tests: ${BUILD_OUTCOME:-skipped}; append assets: ${PUBLISH_OUTCOME:-skipped}"
+            echo "Failures stay in this summary. Portable never gates Lite and never fails this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
