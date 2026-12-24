@@ -1,10 +1,10 @@
 {
-  "version": "19.8.11",
-  "release": "omp-v19.8.11-r7",
+  "version": "19.8.14",
+  "release": "omp-v19.8.14-r7",
   "hashes": {
-    "darwin-arm64": "929699341f10c7402334d07fca397fb979226b84dfa0f7b6c7d519ffa7490421",
-    "darwin-x64": "245ca5ee82c1359892571c5dd1421f6f49750082c7d0f51e241c82925e2c397b",
-    "linux-x64": "5c2cba24729e221acadc4e97500ace3606c65ab8187f1bef9a51816e7c5f31ce",
-    "linux-arm64": "dcddeb565e92e0610eed26b3e1d9a535901b220edd91b4f0959007aa943a3c37"
+    "darwin-arm64": "0cbb648cf0563881d383a1f14e60bc9c8c4116e2b0de8f0d8ecdb6bc6d99529c",
+    "darwin-x64": "9cad80717932b382dbb1d75b030e26951628131ae631959f8eda29e9daf377f7",
+    "linux-x64": "408fce0ce6d651693af11df45ad9a1d5eb8b42b3ba6d026165765f0e49d4e32b",
+    "linux-arm64": "8263901aca45e5751d4f4e9b6c754df38f71914bbe5eaf79f3a51374d7ba39af"
   }
 }
